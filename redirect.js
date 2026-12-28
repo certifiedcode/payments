@@ -35,10 +35,17 @@ if (params.has("t") || params.has("s")) {
     document.documentElement.classList.add("redirect-loading");
     document.documentElement.setAttribute("aria-busy", "true");
 }
-const pathFallback = window.location.pathname.split("/").filter(Boolean)[0] || null;
-const transactionId = params.get("t") || pathFallback;
+// A lookup that finds nothing (stale or unknown link) must not leave the page blurred.
+const clearRedirectLoading = () => {
+    document.documentElement.classList.remove("redirect-loading");
+    document.documentElement.removeAttribute("aria-busy");
+};
+// Only ?t= and ?s= are ids. The page's own path (aboutus, product-page ...) never is.
+const transactionId = params.get("t");
 if (transactionId)
     fetch(`https://api.certifiedcode.us/v1/payments/transaction/${transactionId}`).then(async (res) => {
+        // Every answer that redirects is a 200; 404 = no such transaction.
+        if (!res.ok) return clearRedirectLoading()
         // check res is text or json
         const response = await res.json()
         if (response.success === false && response.redirectUrl) {
@@ -96,11 +103,13 @@ if (transactionId)
             document.body.appendChild(form);
             form.submit();
         }
-    })
-const shipmentId = params.get("s") || pathFallback;
+    }).catch(clearRedirectLoading)
+const shipmentId = params.get("s");
 if (shipmentId) {
     fetch(`https://api.certifiedco.de/_functions/link/${shipmentId}`).then(async (res) => {
-        const data = await res.json()
+        // An unknown link answers plain text, not JSON: nothing to redirect to.
+        const data = await res.json().catch(() => null)
+        if (!data) return clearRedirectLoading()
         if (data.provider === "com.certifiedcode.ecpay.shipments.map") {
             // submit form post to {data.endpoint} with data from {data.data} (object)
             var form = document.createElement("form");
@@ -128,5 +137,5 @@ if (shipmentId) {
         div.innerHTML = data.html
         document.body.append(div);
         document.getElementById("PostForm").submit();
-    })
+    }, clearRedirectLoading)
 }
